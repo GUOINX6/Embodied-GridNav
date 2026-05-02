@@ -1,0 +1,5 @@
+numpy>=1.23
+matplotlib>=3.6
+imageio>=2.31
+pandas>=1.5
+tqdm>=4.64
