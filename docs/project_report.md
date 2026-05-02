@@ -1,126 +1,102 @@
 # Embodied-GridNav Project Report
 
-## 1. Motivation
+## Abstract
 
-Embodied AI focuses on agents that perceive, act, and learn through interaction with an environment. Many modern embodied navigation benchmarks require large simulators and heavy assets, which can be difficult to run in a small portfolio or summer school application setting. Embodied-GridNav aims to keep the core ideas visible while remaining lightweight and reproducible on a local CPU.
+Embodied-GridNav is an educational and research-oriented mini-benchmark for goal-conditioned embodied navigation. The project implements a lightweight 2D grid environment with egocentric partial observation, unknown-map exploration, belief-map construction, planning baselines, a frontier exploration agent, and a compact Q-learning baseline. The goal is not to report strong performance claims, but to provide a clear and reproducible platform for studying perception-action loops, mapping, planning, and learning in embodied AI.
 
-The project implements a grid-based indoor navigation task where an oriented agent must reach a target object. Although the world is simple, the agent still needs to handle pose, actions, collisions, local observation, planning, learning, trajectory visualization, and quantitative evaluation.
+## Introduction
 
-## 2. Task Definition
+Embodied AI studies agents that make decisions through interaction with an environment. Navigation is a core task because the agent must connect perception, memory, action, and goal-directed planning. Large simulators such as Habitat and AI2-THOR are powerful, but they can be heavy for a small learning project or summer school application.
 
-The task is goal-conditioned navigation. Each episode contains:
+Embodied-GridNav keeps the environment simple while preserving important concepts: local observation, orientation, partial observability, collision handling, online mapping, exploration, planning, learning, and quantitative evaluation.
 
-- a 2-D grid map
-- free cells and obstacle cells
-- one start position
-- one goal object position
-- an agent orientation from north, east, south, and west
+## Task Definition
 
-The action space is discrete:
+Each episode contains a randomly generated grid map with free cells, obstacles, one start position, one goal position, and one oriented agent. The task is to reach the goal within a fixed step budget. The environment checks that the generated map has at least one valid path from start to goal.
+
+Difficulty levels define the grid size, obstacle density, and maximum step count:
+
+| Difficulty | Grid Size | Obstacle Density | Max Steps |
+| --- | ---: | ---: | ---: |
+| easy | 10 | 0.15 | 100 |
+| medium | 15 | 0.25 | 200 |
+| hard | 20 | 0.32 | 300 |
+
+## Environment Design
+
+The environment is a discrete indoor-like grid world. The full map is available in diagnostic `info` for expert planners and visualization, but ordinary agents should rely on the local observation and their internal memory.
+
+Map generation uses a seeded NumPy random generator, making experiments reproducible. Obstacles are sampled by density, then start and goal cells are selected from free space. A shortest-path check rejects unsolvable maps.
+
+## Observation and Action Space
+
+The observation includes a local egocentric grid with default size 5x5. It rotates with the agent orientation, so the same global scene can produce different local observations depending on the heading. The observation uses unknown, free, obstacle, goal, and agent labels.
+
+The action space is:
 
 - `move_forward`
 - `turn_left`
 - `turn_right`
 - `stay`
 
-At each step, the environment returns an observation, reward, done flag, and diagnostic information. The episode terminates when the agent reaches the goal or when the maximum step budget is exhausted.
+Forward motion can fail when the next cell is outside the map or blocked by an obstacle. Such events are counted as collisions.
 
-## 3. Environment Design
+## Agents and Algorithms
 
-The default grid size is 15x15. Obstacles, start, and goal are randomly generated with a seeded NumPy random generator. During generation, the environment verifies that at least one valid path exists from the start to the goal. This avoids unsolvable evaluation episodes.
+**RandomAgent** samples actions uniformly and acts as a lower-bound baseline.
 
-The observation contains a local egocentric view. The view is aligned with the agent orientation, so the same world layout can produce different observations depending on where the agent is facing. This represents the perception-action loop in an embodied navigation setting.
+**GreedyAgent** uses the relative goal vector and tries to reduce the distance to the goal. It is simple and does not build a full plan.
 
-Reward terms are intentionally simple:
+**BFSAgent** is an expert planner over `(row, col, orientation)` states. It uses the full map and returns a shortest action sequence under unit action costs.
 
-- `+10` for reaching the goal
-- `-0.01` per step
-- `-1` for collision
-- optional shaping during Q-learning training
+**AStarAgent** uses the same state space as BFS with Manhattan distance as an admissible heuristic. It is a planning baseline rather than a learned policy.
 
-The default maximum episode length is 200 steps.
+**FrontierExplorationAgent** starts with an unknown belief map. It updates known cells from egocentric observations, searches for frontier cells adjacent to unknown space, and plans to them using BFS over known free cells. Once the goal is observed, it plans to the goal.
 
-## 4. Algorithm Design
+**QLearningAgent** is a tabular learning baseline. Its state representation uses egocentric goal direction and local obstacle flags. It is intentionally small and transparent.
 
-### RandomAgent
+## Evaluation Metrics
 
-The random policy samples uniformly from all actions. It provides a lower-bound baseline and helps validate the environment.
-
-### BFSAgent
-
-BFS is implemented as an expert planner over the full state `(row, col, orientation)`. This is important because reaching a cell is not enough; the agent's next action depends on its heading. BFS returns the shortest action sequence under unit action costs.
-
-### AStarAgent
-
-A* uses the same state space as BFS and applies Manhattan distance to the goal as the heuristic. The heuristic ignores orientation and obstacles, which makes it simple and efficient for this grid-world setting.
-
-### QLearningAgent
-
-The Q-learning baseline uses a tabular state representation based on egocentric geometry:
-
-```text
-(goal_forward, goal_right, front_blocked, left_blocked, right_blocked)
-```
-
-This is not meant to be a high-performing neural policy. Its purpose is to demonstrate a complete reinforcement learning loop: local perception, exploration, TD update, epsilon decay, saving a Q-table, and later evaluation.
-
-## 5. Experimental Setup
-
-Evaluation runs multiple seeded episodes and computes:
+The evaluation script reports:
 
 - success rate
 - average path length
-- collision rate
 - average reward
+- collision rate
 - SPL
+- normalized path efficiency
+- average explored ratio
+- timeout rate
 
-The same episode seed is reused across agents, so the generated maps are comparable. Results are written to `results/metrics.json` and `results/metrics.csv`.
+Metrics are saved as JSON and CSV files. When `--difficulty all` is used, the script also saves `metrics_by_difficulty.json` and `metrics_by_difficulty.csv`.
 
-Example commands:
+## Experiments
+
+The standard evaluation command is:
 
 ```bash
-python main.py --agent astar --seed 42
-python evaluate.py --episodes 100 --agents random bfs astar --seed 42
-python train.py --episodes 1000 --seed 42
-python evaluate.py --episodes 100 --agents random bfs astar qlearning --seed 42
+python evaluate.py --episodes 50 --agents random greedy bfs astar frontier --difficulty all --seed 42
 ```
 
-## 6. Experimental Results
+The project also supports a Q-learning workflow:
 
-This repository does not include fabricated benchmark numbers. Users should run the evaluation commands locally to generate reproducible metrics on their own machine.
+```bash
+python train.py --episodes 1000 --difficulty medium --seed 42
+python evaluate.py --episodes 50 --agents random greedy bfs astar frontier qlearning --difficulty medium --seed 42
+```
 
-Expected qualitative behavior:
+Visualization scripts generate trajectory plots, animated GIFs, belief-map examples, and metric comparison charts.
 
-- BFS and A* should achieve high success because they have access to the global map.
-- A* should usually expand less search space than BFS, although this project reports navigation metrics rather than planner expansion counts.
-- RandomAgent should have low success and many inefficient episodes.
-- Q-learning should demonstrate learning workflow, but may not match planners because it is tabular and trained on randomly generated maps.
+## Results and Analysis
 
-## 7. Analysis and Limitations
+In small seeded smoke tests, BFS and A* usually reach the goal reliably because they use the full map. Frontier exploration performs worse than expert planners but is more aligned with partial observability because it must discover the map online. Greedy can solve some easy episodes but often gets stuck in harder maps. Random is mainly useful as a sanity-check baseline.
 
-The project captures several key embodied AI ideas: local observation, orientation-aware action, environment feedback, goal-conditioned behavior, planning-learning comparison, and trajectory visualization. However, it remains a simplified educational environment.
+These results are expected for this design. The project demonstrates method differences rather than broad superiority.
 
-Main limitations:
+## Limitations
 
-- The grid world is discrete and does not model continuous robot dynamics.
-- The planning agents use global map access, while the observation is local.
-- The Q-learning state is compact and not purely visual.
-- There is only one goal object and no semantic instruction language.
-- Sensor noise and actuation uncertainty are not modeled.
+The environment is a 2D grid world, not a photorealistic simulator. It does not include RGB-D perception, continuous control, semantic objects, language instructions, sensor noise, or realistic robot dynamics. The Q-learning baseline is simple and may not generalize well across randomly generated maps.
 
-These limitations are intentional for a lightweight demo, but they also point to natural extensions.
+## Future Work
 
-## 8. Future Directions
-
-Potential improvements include:
-
-- train a DQN from egocentric observations
-- add semantic goals such as object categories
-- introduce partial observability with online map memory
-- add noisy sensors and stochastic actions
-- compare planning and learning under map uncertainty
-- implement curriculum learning over obstacle density and map size
-
-## 9. Statement
-
-Embodied-GridNav is a lightweight teaching and research-entry project. It is not presented as a SOTA navigation benchmark. The goal is to provide a clean, runnable, and extensible platform for demonstrating core embodied AI navigation concepts.
+Future extensions could include visual navigation from rendered observations, semantic mapping, object-goal navigation, vision-language navigation, noisy actuation, DQN or PPO policies, integration with Habitat or AI2-THOR, and LLM-based embodied planning agents.

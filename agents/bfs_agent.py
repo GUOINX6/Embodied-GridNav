@@ -24,7 +24,8 @@ class BFSAgent:
     def reset(self, env) -> None:
         self.plan = self._plan(env.grid, env.agent_pos, env.goal_pos, env.orientation)
 
-    def act(self, observation: Dict[str, object]) -> int:
+    def act(self, observation: Dict[str, object], info: Optional[Dict[str, object]] = None) -> int:
+        del observation, info
         if not self.plan:
             return ACTION_TO_ID["stay"]
         return self.plan.pop(0)

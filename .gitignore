@@ -9,10 +9,11 @@ venv/
 
 # Generated training/evaluation artifacts.
 results/*.pkl
-results/*.json
-results/*.csv
-results/*.png
-assets/*.gif
+results/*checkpoint*
+results/*ckpt*
+checkpoints/
+*.tmp
+*.log
 
 !results/.gitkeep
 !assets/.gitkeep

@@ -20,5 +20,6 @@ class RandomAgent:
     def reset(self, env=None) -> None:
         """Reset per-episode state. Kept for a common agent interface."""
 
-    def act(self, observation: Dict[str, object]) -> int:
+    def act(self, observation: Dict[str, object], info: Optional[Dict[str, object]] = None) -> int:
+        del observation, info
         return int(self.rng.integers(0, len(ACTIONS)))

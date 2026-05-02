@@ -1,207 +1,144 @@
-# Embodied-GridNav
+# Embodied-GridNav: A Lightweight Benchmark for Goal-Conditioned Embodied Navigation
 
-A lightweight **Embodied AI** project for **goal-conditioned navigation** with **egocentric observation** in a 2-D grid world.
+## Overview
 
-In this project, an oriented agent is placed in a grid-based indoor scene. At each step, it receives a local first-person observation aligned with its current heading and chooses an action to move toward a target goal while avoiding obstacles. The project is intentionally small and reproducible, focusing on the core navigation loop rather than large-scale simulation.
+Embodied-GridNav is a lightweight **Embodied AI** mini-benchmark for **goal-conditioned navigation** in a 2D grid environment. It focuses on the core perception-action loop: an oriented agent receives an **egocentric partial observation**, updates its belief about an unknown map, and chooses actions to reach a target goal.
 
-## Project Summary
+The project is designed as an educational and research-oriented GitHub project for comparing **planning**, **heuristic**, **exploration**, and **learning** baselines under reproducible evaluation settings. It intentionally avoids heavy simulators and large dependencies.
 
-Embodied-GridNav implements a compact navigation environment, several baseline agents, trajectory visualization, and standard navigation metrics. It is suitable as a learning-oriented project for demonstrating:
+## Key Features
 
-- agent-environment interaction
-- goal-conditioned navigation
-- egocentric local observation
-- path planning baselines
-- a simple reinforcement learning baseline
-- reproducible evaluation and visualization
+- Grid-based embodied navigation environment
+- Egocentric partial observation
+- Belief map construction
+- Goal-conditioned navigation
+- Planning baselines: BFS / A*
+- Heuristic baselines: Random / Greedy
+- Exploration baseline: Frontier Exploration
+- Learning baseline: Q-learning
+- Reproducible evaluation metrics
+- Trajectory and belief-map visualization
 
-The project is designed to show a clear implementation workflow and a basic understanding of embodied navigation, rather than to serve as a competitive benchmark.
+## Task Formulation
 
-## Chinese Project Introduction
+**State.** The full simulator state contains the grid map, agent position, agent orientation, goal position, step count, and collision history. Expert planners can access the full map through `info["full_map"]`.
 
-本项目实现了一个轻量级的具身智能导航环境。智能体在二维网格场景中根据自身朝向获得局部第一视角观测，并通过离散动作与环境交互，完成从起点到目标点的导航任务。项目包含随机策略、BFS、A* 路径规划以及基于 Q-learning 的强化学习基线，并提供轨迹可视化、GIF 动画和成功率、路径长度、碰撞率、SPL 等导航评估指标。通过该项目，我系统学习了智能体-环境交互、感知-动作闭环、目标条件导航、路径规划方法、强化学习基线和导航任务评估流程。
+**Observation.** The policy receives a local egocentric observation with default `observation_size=5`. The view rotates with the agent orientation and uses:
 
-## Method Overview
+| Value | Meaning |
+| ---: | --- |
+| `-1` | unknown |
+| `0` | free |
+| `1` | obstacle |
+| `2` | goal |
+| `3` | agent |
 
-The environment contains free cells, obstacles, an oriented agent, and a target goal. The agent can execute four discrete actions:
+**Action space.** The agent chooses one of four discrete actions: `move_forward`, `turn_left`, `turn_right`, or `stay`.
 
-- `move_forward`
-- `turn_left`
-- `turn_right`
-- `stay`
+**Reward.** Reaching the goal gives `+10`, each step gives `-0.01`, and collisions give `-1`. Q-learning training can optionally add distance shaping.
 
-Each observation includes:
+**Termination.** An episode ends when the agent reaches the goal or exceeds the difficulty-specific step budget.
 
-- local egocentric grid view aligned with the agent heading
-- agent position and orientation
-- goal position
-- relative goal vector
+**Metrics.** Evaluation reports `success_rate`, `avg_path_length`, `avg_reward`, `collision_rate`, `spl`, `normalized_path_efficiency`, `avg_explored_ratio`, and `timeout_rate`.
 
-Implemented agents:
+## Methods
 
-| Agent | Role |
-| --- | --- |
-| `RandomAgent` | Random action baseline |
-| `BFSAgent` | Breadth-first planning baseline over position-orientation states |
-| `AStarAgent` | Heuristic planner using Manhattan distance |
-| `QLearningAgent` | Tabular reinforcement learning baseline |
+**Random baseline.** Samples uniformly from all actions and provides a lower-bound sanity check.
 
-Reward design:
+**Greedy baseline.** Uses the relative goal direction and tries to move closer to the target. If forward motion is blocked, it turns toward a better heading.
 
-- reaching the goal: `+10`
-- ordinary step: `-0.01`
-- collision with wall or obstacle: `-1`
-- optional shaping during Q-learning training
+**BFS planner.** Plans over the full `(row, col, orientation)` state space using the full map. It is an expert planning baseline.
+
+**A* planner.** Uses the same orientation-aware state space as BFS with Manhattan distance as the heuristic.
+
+**Frontier exploration.** Maintains a belief map initialized as unknown. It updates the map from egocentric observations, moves toward frontier cells on the boundary between known free space and unknown space, and switches to BFS planning when the goal is observed.
+
+**Q-learning baseline.** Uses a compact tabular state built from egocentric goal direction and local obstacle flags. It demonstrates the learning loop without adding deep learning dependencies.
+
+## Quick Start
+
+```bash
+pip install -r requirements.txt
+python main.py --agent astar --difficulty medium --seed 42
+python evaluate.py --episodes 50 --agents random greedy bfs astar frontier --difficulty all --seed 42
+python scripts/plot_results.py
+python scripts/generate_demo_assets.py
+```
+
+Train and evaluate Q-learning:
+
+```bash
+python train.py --episodes 1000 --difficulty medium --seed 42
+python evaluate.py --episodes 50 --agents random greedy bfs astar frontier qlearning --difficulty medium --seed 42
+```
+
+## Results
+
+The table below is from a small smoke evaluation generated with:
+
+```bash
+python evaluate.py --episodes 10 --agents random greedy bfs astar frontier --difficulty all --seed 42
+```
+
+Run `evaluate.py` with more episodes to reproduce or update results.
+
+| Agent | Easy Success / SPL | Medium Success / SPL | Hard Success / SPL |
+| --- | ---: | ---: | ---: |
+| random | 0.00 / 0.000 | 0.20 / 0.012 | 0.00 / 0.000 |
+| greedy | 0.50 / 0.326 | 0.20 / 0.133 | 0.00 / 0.000 |
+| bfs | 1.00 / 0.800 | 1.00 / 0.704 | 1.00 / 0.728 |
+| astar | 1.00 / 0.800 | 1.00 / 0.704 | 1.00 / 0.728 |
+| frontier | 0.90 / 0.506 | 1.00 / 0.413 | 0.90 / 0.275 |
+
+## Visualization
+
+![A* trajectory](results/trajectory_astar.png)
+
+![Frontier trajectory](results/trajectory_frontier.png)
+
+![Belief map example](results/belief_map_example.png)
+
+![Success rate comparison](results/success_rate_comparison.png)
+
+![SPL comparison](results/spl_comparison.png)
+
+## What I Learned
+
+- I learned how to formulate an embodied navigation task.
+- I implemented egocentric observation and partial observability.
+- I compared planning-based, heuristic-based, exploration-based, and learning-based agents.
+- I practiced reproducible evaluation and visualization.
+- I understood the role of perception-action loops in embodied intelligence.
+
+## Limitations and Future Work
+
+- The current environment is a 2D grid world.
+- It does not use real visual input.
+- It is not integrated with Habitat or AI2-THOR.
+- The Q-learning baseline is intentionally simple.
+- Future work can extend the project toward visual navigation, VLN, semantic mapping, and LLM-based embodied agents.
 
 ## Project Structure
 
 ```text
 Embodied-GridNav/
-|-- README.md
-|-- requirements.txt
+|-- agents/
+|-- env/
+|-- utils/
+|-- scripts/
+|-- docs/
+|-- assets/
+|-- results/
 |-- main.py
 |-- train.py
 |-- evaluate.py
-|-- scripts/
-|   `-- generate_demo_assets.py
-|-- agents/
-|   |-- astar_agent.py
-|   |-- bfs_agent.py
-|   |-- q_learning_agent.py
-|   `-- random_agent.py
-|-- env/
-|   |-- grid_env.py
-|   `-- renderer.py
-|-- utils/
-|   |-- io_utils.py
-|   `-- metrics.py
-|-- assets/
-|   `-- demo.gif
-|-- results/
-|   |-- trajectory.png
-|   |-- metrics.csv
-|   `-- metrics.json
-`-- docs/
-    `-- project_report.md
+|-- requirements.txt
+`-- README.md
 ```
 
-## Quick Start
+## Application Description
 
-Install dependencies:
+项目名称：Embodied-GridNav: A Lightweight Benchmark for Goal-Conditioned Embodied Navigation
 
-```bash
-pip install -r requirements.txt
-```
-
-Run an A* demo episode and save visualizations:
-
-```bash
-python main.py --agent astar --seed 42
-```
-
-Generate README assets in one command:
-
-```bash
-python scripts/generate_demo_assets.py
-```
-
-This creates or updates:
-
-- `results/trajectory.png`
-- `assets/demo.gif`
-- `results/metrics.csv`
-
-## Visualization
-
-The static plot shows obstacles, start cell, goal cell, trajectory, and final agent pose.
-
-![Trajectory](results/trajectory.png)
-
-The GIF shows the A* agent moving from start to goal over the full episode.
-
-![Demo](assets/demo.gif)
-
-## Training
-
-Train the Q-learning baseline:
-
-```bash
-python train.py --episodes 1000 --seed 42
-```
-
-For a fast smoke test:
-
-```bash
-python train.py --quick --seed 42
-```
-
-The trained Q-table is saved to:
-
-```text
-results/q_table.pkl
-```
-
-## Evaluation
-
-Evaluate planning and random baselines:
-
-```bash
-python evaluate.py --episodes 100 --agents random bfs astar --seed 42
-```
-
-Evaluate all methods after training Q-learning:
-
-```bash
-python evaluate.py --episodes 100 --agents random bfs astar qlearning --seed 42
-```
-
-Metrics are saved to:
-
-- `results/metrics.json`
-- `results/metrics.csv`
-
-## Results
-
-The following table is an example generated locally with:
-
-```bash
-python scripts/generate_demo_assets.py
-```
-
-| Agent | Episodes | Success Rate | Avg. Path Length | Collision Rate | Avg. Reward | SPL |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A* | 1 | 1.00 | 22.00 | 0.00 | 9.78 | 0.64 |
-
-For broader comparison, run `evaluate.py` with multiple agents. The exact values depend on random seed, obstacle density, map size, and whether Q-learning has been trained.
-
-## Metrics
-
-| Metric | Meaning |
-| --- | --- |
-| Success Rate | Fraction of episodes where the agent reaches the goal |
-| Average Path Length | Average number of executed environment steps |
-| Collision Rate | Collision count divided by total steps |
-| Average Reward | Mean episode return |
-| SPL | Success weighted by path length |
-
-## What I Learned
-
-Through this project, I learned how to implement and evaluate a small embodied navigation system end to end:
-
-- **Agent-environment interaction:** designing reset, step, reward, termination, and diagnostic information.
-- **Perception-action loop:** using egocentric observations and repeated actions instead of a single static prediction.
-- **Path planning:** implementing BFS and A* over position-orientation states.
-- **Reinforcement learning baseline:** building a tabular Q-learning agent as a simple learning-based comparison.
-- **Navigation evaluation metrics:** reporting success rate, path length, collision rate, reward, and SPL.
-
-## Scope
-
-This is a compact educational and portfolio-style project. It is intended to demonstrate core concepts in embodied navigation with clear code and reproducible outputs. It is not a benchmark system or a replacement for large embodied AI simulators such as Habitat, AI2-THOR, or Isaac Sim.
-
-## Future Work
-
-- Replace tabular Q-learning with DQN or PPO.
-- Train neural policies directly from raw egocentric grid observations.
-- Add object categories and semantic goal descriptions.
-- Add partial observability and online map building.
-- Compare learned policies with planning under noisy perception or dynamics.
+项目简介：
+该项目是一个面向具身智能方向的轻量级目标导航实验平台，围绕智能体在局部观测条件下的目标导航任务展开。项目构建了二维室内网格环境，支持自我中心局部观测、未知地图探索、belief map 构建、路径规划与强化学习 baseline。项目实现并比较了 Random、Greedy、BFS、A*、Frontier Exploration 和 Q-learning 等方法，并提供成功率、SPL、路径长度、碰撞率、探索比例等评估指标和轨迹可视化。通过该项目，我系统实践了具身智能中的智能体-环境交互、感知-动作闭环、目标条件导航、规划与学习方法对比以及可复现实验评估。

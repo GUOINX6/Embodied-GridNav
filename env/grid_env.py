@@ -31,6 +31,7 @@ DIRS: Dict[int, Position] = {
     3: (0, -1),
 }
 
+UNKNOWN = -1
 FREE = 0
 OBSTACLE = 1
 GOAL = 2
@@ -49,6 +50,7 @@ class StepInfo:
     agent_pos: Position
     goal_pos: Position
     orientation: str
+    collision_count: int
 
     def as_dict(self) -> Dict[str, object]:
         return {
@@ -60,6 +62,7 @@ class StepInfo:
             "agent_pos": self.agent_pos,
             "goal_pos": self.goal_pos,
             "orientation": self.orientation,
+            "collision_count": self.collision_count,
         }
 
 
@@ -73,12 +76,9 @@ class GridNavEnv:
     obstacle_prob:
         Probability of placing an obstacle in each cell during random map
         generation.
-    view_depth:
-        Number of cells observed along the forward direction, including the
-        current agent cell.
-    view_width:
-        Number of cells observed sideways. Even values are rounded up to the
-        next odd value so the agent has a center column.
+    observation_size:
+        Side length of the default local egocentric observation. The view is
+        rotated into the agent's heading frame.
     max_steps:
         Episode time limit.
     seed:
@@ -96,8 +96,9 @@ class GridNavEnv:
         self,
         size: int | Tuple[int, int] = 15,
         obstacle_prob: float = 0.2,
-        view_depth: int = 5,
-        view_width: int = 5,
+        observation_size: int = 5,
+        view_depth: Optional[int] = None,
+        view_width: Optional[int] = None,
         max_steps: int = 200,
         seed: Optional[int] = None,
         step_penalty: float = -0.01,
@@ -114,10 +115,15 @@ class GridNavEnv:
             raise ValueError("Grid size must be at least 3x3.")
 
         self.obstacle_prob = obstacle_prob
-        self.view_depth = max(1, int(view_depth))
-        self.view_width = max(3, int(view_width))
+        self.observation_size = max(3, int(observation_size))
+        if self.observation_size % 2 == 0:
+            self.observation_size += 1
+        self.view_depth = max(3, int(view_depth if view_depth is not None else self.observation_size))
+        self.view_width = max(3, int(view_width if view_width is not None else self.observation_size))
         if self.view_width % 2 == 0:
             self.view_width += 1
+        if self.view_depth % 2 == 0:
+            self.view_depth += 1
         self.max_steps = max_steps
         self.step_penalty = step_penalty
         self.collision_penalty = collision_penalty
@@ -223,25 +229,51 @@ class GridNavEnv:
             "goal": self.goal_pos,
             "goal_vector": goal_vec,
             "grid_shape": (self.height, self.width),
+            "observation_size": self.observation_size,
         }
 
     def _egocentric_view(self) -> np.ndarray:
         half_width = self.view_width // 2
+        half_depth = self.view_depth // 2
         forward = DIRS[self.orientation]
         right = DIRS[(self.orientation + 1) % 4]
-        view = np.full((self.view_depth, self.view_width), OBSTACLE, dtype=np.int8)
+        view = np.full((self.view_depth, self.view_width), UNKNOWN, dtype=np.int8)
 
-        for fwd in range(self.view_depth):
+        for depth_idx, fwd in enumerate(range(-half_depth, half_depth + 1)):
             for side in range(-half_width, half_width + 1):
                 rr = self.agent_pos[0] + fwd * forward[0] + side * right[0]
                 cc = self.agent_pos[1] + fwd * forward[1] + side * right[1]
-                if not self._in_bounds((rr, cc)):
-                    view[fwd, side + half_width] = OBSTACLE
+                if self._is_occluded(fwd, side):
+                    value = UNKNOWN
+                elif not self._in_bounds((rr, cc)):
+                    value = OBSTACLE
                 elif (rr, cc) == self.agent_pos:
-                    view[fwd, side + half_width] = AGENT
+                    value = AGENT
                 else:
-                    view[fwd, side + half_width] = self.grid[rr, cc]
+                    value = self.grid[rr, cc]
+                view[depth_idx, side + half_width] = value
         return view
+
+    def _is_occluded(self, fwd: int, side: int) -> bool:
+        """Approximate line-of-sight occlusion behind obstacles or walls."""
+
+        if fwd == 0 and side == 0:
+            return False
+        steps = max(abs(fwd), abs(side))
+        if steps <= 1:
+            return False
+        forward = DIRS[self.orientation]
+        right = DIRS[(self.orientation + 1) % 4]
+        for step in range(1, steps):
+            interp_fwd = int(round(fwd * step / steps))
+            interp_side = int(round(side * step / steps))
+            if interp_fwd == 0 and interp_side == 0:
+                continue
+            rr = self.agent_pos[0] + interp_fwd * forward[0] + interp_side * right[0]
+            cc = self.agent_pos[1] + interp_fwd * forward[1] + interp_side * right[1]
+            if not self._in_bounds((rr, cc)) or self.grid[rr, cc] == OBSTACLE:
+                return True
+        return False
 
     def _generate_solvable_map(self) -> None:
         max_attempts = 1000
@@ -269,7 +301,7 @@ class GridNavEnv:
 
     def _make_info(self, success: bool, collision: bool) -> Dict[str, object]:
         path_length = max(0, len(self.position_history) - 1)
-        return StepInfo(
+        info = StepInfo(
             success=success,
             collision=collision,
             steps=self.steps,
@@ -278,7 +310,11 @@ class GridNavEnv:
             agent_pos=self.agent_pos,
             goal_pos=self.goal_pos,
             orientation=ORIENTATIONS[self.orientation],
+            collision_count=self.collision_count,
         ).as_dict()
+        info["full_map"] = self.get_map()
+        info["time_limit"] = False
+        return info
 
     def _in_bounds(self, pos: Position) -> bool:
         r, c = pos

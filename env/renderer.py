@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import ListedColormap
 
-from .grid_env import GOAL, OBSTACLE, Position
+from .grid_env import AGENT, GOAL, OBSTACLE, UNKNOWN, Position
 
 
 ORIENTATION_MARKERS = {
@@ -65,6 +65,35 @@ def save_episode_gif(
         frames.append(frame)
         plt.close(fig)
     imageio.mimsave(save_path, frames, fps=fps)
+
+
+def render_belief_map(
+    belief_map: np.ndarray,
+    agent_pos: Position,
+    goal: Position,
+    save_path: Path,
+    title: str = "Belief Map",
+) -> None:
+    """Save a belief-map plot with unknown, free, obstacle, and goal cells."""
+
+    save_path.parent.mkdir(parents=True, exist_ok=True)
+    display = belief_map.copy()
+    display[agent_pos] = AGENT
+    cmap = ListedColormap(["#94a3b8", "#f8fafc", "#334155", "#22c55e", "#ef4444"])
+    fig, ax = plt.subplots(figsize=(6, 6), dpi=160)
+    ax.imshow(display, cmap=cmap, vmin=UNKNOWN, vmax=AGENT)
+    h, w = belief_map.shape
+    ax.set_xticks(np.arange(-0.5, w, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, h, 1), minor=True)
+    ax.grid(which="minor", color="#cbd5e1", linewidth=0.5)
+    ax.tick_params(which="both", bottom=False, left=False, labelbottom=False, labelleft=False)
+    ax.scatter(goal[1], goal[0], c="#16a34a", s=110, marker="*", label="goal", zorder=4)
+    ax.scatter(agent_pos[1], agent_pos[0], c="#ef4444", s=90, marker="o", label="agent", zorder=5)
+    ax.set_title(title)
+    ax.legend(loc="upper right", fontsize=8, frameon=True)
+    fig.tight_layout()
+    fig.savefig(save_path)
+    plt.close(fig)
 
 
 def _draw_grid(

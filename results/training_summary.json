@@ -1,0 +1,13 @@
+{
+  "qlearning_train": {
+    "episodes": 20.0,
+    "success_rate": 0.44999998807907104,
+    "average_path_length": 161.35000610351562,
+    "collision_rate": 0.07096374341493647,
+    "average_reward": -8.401500701904297,
+    "spl": 0.03978680819272995,
+    "episodes_trained": 20.0,
+    "final_epsilon": 0.2713831440823852,
+    "q_table_states": 874.0
+  }
+}

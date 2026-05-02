@@ -9,6 +9,7 @@ from tqdm import tqdm
 
 from agents import QLearningAgent
 from env.grid_env import GridNavEnv
+from utils.config import get_difficulty_config
 from utils.io_utils import save_json
 from utils.metrics import run_episode, summarize_results
 
@@ -20,9 +21,10 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train a Q-learning GridNav agent.")
     parser.add_argument("--episodes", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--size", type=int, default=15)
-    parser.add_argument("--max-steps", type=int, default=200)
-    parser.add_argument("--obstacle-prob", type=float, default=0.2)
+    parser.add_argument("--difficulty", choices=["easy", "medium", "hard"], default="medium")
+    parser.add_argument("--size", type=int, default=None, help="Override difficulty grid size.")
+    parser.add_argument("--max-steps", type=int, default=None, help="Override difficulty step budget.")
+    parser.add_argument("--obstacle-prob", type=float, default=None, help="Override difficulty obstacle density.")
     parser.add_argument("--alpha", type=float, default=0.2)
     parser.add_argument("--gamma", type=float, default=0.98)
     parser.add_argument("--epsilon", type=float, default=0.3)
@@ -36,11 +38,16 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     episodes = 100 if args.quick else args.episodes
+    config = get_difficulty_config(args.difficulty)
+    size = args.size if args.size is not None else config.grid_size
+    obstacle_prob = args.obstacle_prob if args.obstacle_prob is not None else config.obstacle_density
+    max_steps = args.max_steps if args.max_steps is not None else config.max_steps
     env = GridNavEnv(
-        size=args.size,
-        obstacle_prob=args.obstacle_prob,
-        max_steps=args.max_steps,
+        size=size,
+        obstacle_prob=obstacle_prob,
+        max_steps=max_steps,
         seed=args.seed,
+        observation_size=5,
         shaping_scale=args.shaping_scale,
     )
     agent = QLearningAgent(

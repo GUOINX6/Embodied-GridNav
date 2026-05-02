@@ -104,6 +104,7 @@ class QLearningAgent:
         orientation = int(observation["orientation"])
         egocentric = observation["egocentric"]
         center = egocentric.shape[1] // 2
+        agent_row = egocentric.shape[0] // 2
 
         forward_dirs = {
             0: (-1, 0),
@@ -116,9 +117,10 @@ class QLearningAgent:
         goal_forward = int(np.clip(goal_dr * forward[0] + goal_dc * forward[1], -20, 20))
         goal_right = int(np.clip(goal_dr * right[0] + goal_dc * right[1], -20, 20))
 
-        front_blocked = int(egocentric.shape[0] <= 1 or egocentric[1, center] == 1)
-        left_blocked = int(egocentric[0, center - 1] == 1)
-        right_blocked = int(egocentric[0, center + 1] == 1)
+        front_row = min(agent_row + 1, egocentric.shape[0] - 1)
+        front_blocked = int(egocentric[front_row, center] == 1)
+        left_blocked = int(center <= 0 or egocentric[agent_row, center - 1] == 1)
+        right_blocked = int(center + 1 >= egocentric.shape[1] or egocentric[agent_row, center + 1] == 1)
         return goal_forward, goal_right, front_blocked, left_blocked, right_blocked
 
     def _ensure_state(self, state: State) -> None:
